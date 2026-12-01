@@ -2980,7 +2980,10 @@
       });
     }
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && modal && !modal.hidden) closeChangelog(true);
+      if (e.key === 'Escape' && modal && !modal.hidden) {
+        e.stopImmediatePropagation();
+        closeChangelog(true);
+      }
     });
 
     try {

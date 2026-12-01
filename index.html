@@ -104,7 +104,7 @@
     ]
   }
   </script>
-  <link rel="stylesheet" href="styles.css?v=20261129a" />
+  <link rel="stylesheet" href="styles.css?v=20261202a" />
 </head>
 <body>
   <div class="studio-shell">
@@ -1133,19 +1133,11 @@
     </div>
   </div>
 
-  <!-- Interactive 7-Pose Skin Play Modal -->
+  <!-- Interactive 7-Pose Skin Play Modal (Xiaohongshu-style Split Detail + Comments) -->
   <div class="modal-backdrop" id="plaza-play-modal" hidden>
-    <div class="modal-card modal-play">
-      <div class="modal-head">
-        <div>
-          <h3 id="play-modal-title">皮肤试玩</h3>
-          <div class="play-modal-author" id="play-modal-author"></div>
-        </div>
-        <button type="button" class="icon-btn" id="btn-close-play-modal" aria-label="关闭">
-          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M5 5l10 10M15 5 5 15"/></svg>
-        </button>
-      </div>
-      <div class="play-modal-body">
+    <div class="modal-card modal-play xhs-detail-modal" role="dialog" aria-modal="true" aria-labelledby="play-modal-title">
+      <!-- Left Column: Live 2.5D Cat Stage + Poses -->
+      <div class="play-stage-col">
         <div class="play-stage-wrap" id="play-stage-wrap">
           <canvas id="play-modal-canvas" width="540" height="480" tabindex="0" aria-label="皮肤试玩实时互动预览区"></canvas>
           <p class="play-live-hint">敲键盘打字 · 狂甩鼠标晕倒 · 轻抚撸猫 · 按住拎起拖拽</p>
@@ -1161,14 +1153,68 @@
             <button type="button" class="pose-pill" data-play-pose="tablet">数位板</button>
           </div>
         </div>
-        <div class="play-modal-info">
-          <p class="play-modal-desc" id="play-modal-desc"></p>
-          <div class="plaza-tags" id="play-modal-tags"></div>
-          <div class="play-modal-actions">
-            <button type="button" class="btn btn-primary" id="btn-play-download">下载 .kurocat</button>
-            <button type="button" class="btn btn-secondary" id="btn-play-open-workshop">在工坊二次编辑</button>
+      </div>
+
+      <!-- Right Column: Author Sticky Header + Scrollable Note & Comments + Sticky Composer -->
+      <div class="play-detail-col">
+        <header class="xhs-detail-header">
+          <div class="xhs-detail-author-wrap">
+            <span class="xhs-avatar" id="play-modal-avatar" data-no-i18n aria-hidden="true">猫</span>
+            <div class="play-modal-author" id="play-modal-author"></div>
           </div>
+          <div class="xhs-detail-header-actions">
+            <span id="play-modal-dl-slot"></span>
+            <button type="button" class="mini-btn xhs-share-btn" id="btn-play-share" title="复制皮肤直达链接">复制链接</button>
+            <button type="button" class="icon-btn" id="btn-close-play-modal" aria-label="关闭">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M5 5l10 10M15 5 5 15"/></svg>
+            </button>
+          </div>
+        </header>
+
+        <div class="xhs-detail-scroll" id="play-detail-scroll">
+          <section class="xhs-note-body">
+            <h3 id="play-modal-title" class="xhs-note-title" data-no-i18n>皮肤试玩</h3>
+            <p class="play-modal-desc" id="play-modal-desc" data-no-i18n></p>
+            <div class="plaza-tags" id="play-modal-tags" data-no-i18n></div>
+            <div class="play-modal-actions">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-play-download">下载 .kurocat</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-play-open-workshop">在工坊二次编辑</button>
+            </div>
+          </section>
+
+          <hr class="xhs-divider" />
+
+          <section class="xhs-comments-section" id="skin-comments-section" aria-label="评论区">
+            <div class="xhs-comments-head">
+              <span class="xhs-comments-total" id="comments-total-label">共 0 条评论</span>
+              <div class="xhs-comments-sort" role="group" aria-label="评论排序">
+                <button type="button" class="xhs-sort-pill active" data-comment-sort="hot" aria-pressed="true">最热</button>
+                <button type="button" class="xhs-sort-pill" data-comment-sort="latest" aria-pressed="false">最新</button>
+              </div>
+            </div>
+            <div class="xhs-comments-list" id="comments-list"></div>
+          </section>
         </div>
+
+        <footer class="xhs-composer" id="comment-composer">
+          <div class="xhs-reply-banner" id="comment-reply-banner" hidden>
+            <span id="comment-reply-label"></span>
+            <button type="button" class="xhs-reply-cancel" id="btn-cancel-reply" aria-label="取消回复">×</button>
+          </div>
+          <div class="xhs-composer-meta">
+            <span class="xhs-avatar xs" id="comment-my-avatar" data-no-i18n aria-hidden="true">猫</span>
+            <input type="text" id="comment-nickname-input" maxlength="24" placeholder="你的昵称（可选）" aria-label="昵称" autocomplete="nickname" />
+            <span class="xhs-char-count tabular" id="comment-char-count">0/500</span>
+          </div>
+          <div class="xhs-composer-row">
+            <textarea id="comment-content-input" rows="1" maxlength="500" placeholder="说点什么…" aria-label="评论内容"></textarea>
+            <div class="xhs-emoji-anchor">
+              <button type="button" class="icon-btn xhs-emoji-btn" id="btn-comment-emoji" title="插入表情" aria-label="插入表情" aria-expanded="false">😊</button>
+              <div class="xhs-emoji-popover" id="comment-emoji-popover" hidden role="listbox" aria-label="常用表情"></div>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm xhs-send-btn" id="btn-comment-submit">发送</button>
+          </div>
+        </footer>
       </div>
     </div>
   </div>
@@ -1363,7 +1409,7 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="i18n.js?v=20261129a"></script>
+  <script src="i18n.js?v=20261202a"></script>
   <script src="spec.js?v=20261128b"></script>
   <script src="renderer.js?v=20261128l"></script>
   <script src="pixel-layers.js?v=20261128l"></script>
@@ -1371,6 +1417,7 @@
   <script src="photo-analyzer.js?v=20261125b"></script>
   <script src="app.js?v=20261129a"></script>
   <script src="exploded-studio.js?v=20261128l"></script>
-  <script src="plaza.js?v=20261127a"></script>
+  <script src="comments.js?v=20261202a"></script>
+  <script src="plaza.js?v=20261202a"></script>
 </body>
 </html>

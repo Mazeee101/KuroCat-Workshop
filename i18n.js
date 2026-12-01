@@ -590,9 +590,68 @@
     '载入皮肤失败：': 'Failed to load skin: ',
     '载入试玩皮肤失败：': 'Failed to load preview skin: ',
     '佩戴饰品失败：': 'Failed to equip accessory: ',
+
+    // Comments & Detail Modal
+    '评论区': 'Comments',
+    '评论排序': 'Sort comments',
+    '最热': 'Top',
+    '最新': 'Latest',
+    '收起回复': 'Hide replies',
+    '说点什么…': 'Say something…',
+    '你的昵称（可选）': 'Nickname (optional)',
+    '昵称': 'Nickname',
+    '评论内容': 'Comment',
+    '发送': 'Send',
+    '发送中…': 'Sending…',
+    '回复': 'Reply',
+    '确认删除': 'Confirm',
+    '我': 'Me',
+    '点赞': 'Like',
+    '插入表情': 'Emoji',
+    '常用表情': 'Quick emojis',
+    '取消回复': 'Cancel reply',
+    '还没有评论，来抢第一个沙发吧 ~': 'No comments yet. Be the first to say hi ~',
+    '评论加载失败': 'Failed to load comments',
+    '重试': 'Retry',
+    '复制链接': 'Share',
+    '复制皮肤直达链接': 'Copy direct link to skin',
+    '已复制皮肤链接': 'Copied skin link',
+    '复制失败，请手动复制地址栏链接': 'Copy failed, please copy the URL bar',
+    '刚刚': 'Just now',
+    '已删除评论': 'Comment deleted',
+    '删除失败或无权限': 'Delete failed or unauthorized',
+    '写点评论再发送吧': 'Write something before sending',
+    '评论不能超过 500 字': 'Comment cannot exceed 500 characters',
+    '发送失败，请稍后重试': 'Failed to send, please retry',
+    '点赞失败': 'Failed to update like',
+    '删除失败': 'Failed to delete',
+    '发送太快啦，休息 5 秒再发吧': 'Too fast — wait 5 seconds before posting again',
+    '10 分钟内发言次数已达上限，请稍后再试': 'Rate limit reached (10 min window), try again later',
+    '目标评论已不存在，请刷新后再回复': 'Target comment no longer exists, please refresh',
+    '这条评论已被删除': 'This comment was deleted',
+    '昵称长度需在 1–24 字之间': 'Nickname must be 1–24 characters',
+    '评论内容不能为空且不超过 500 字': 'Comment must be 1–500 characters',
+    '无效的作品标识': 'Invalid item slug',
+    '无效的作品分类': 'Invalid item type',
+    '客户端标识异常，请刷新页面后重试': 'Invalid client token, please reload',
+    '请求超时，请检查网络后重试': 'Request timed out, please retry',
+    '网络异常，请稍后重试': 'Network error, please try again',
+    '评论服务尚未配置': 'Comments service is not configured',
   };
 
   const PATTERN_RULES = [
+    [/^共 1 条评论$/, '1 comment'],
+    [/^共 (\d+) 条评论$/, '$1 comments'],
+    [/^展开 1 条回复$/, 'View 1 more reply'],
+    [/^展开 (\d+) 条回复$/, 'View $1 more replies'],
+    [/^回复 @(.+)…$/, 'Reply to @$1…'],
+    [/^(\d+) 分钟前$/, '$1m ago'],
+    [/^(\d+) 小时前$/, '$1h ago'],
+    [/^(\d+) 天前$/, '$1d ago'],
+    [/^累计评论 1 条$/, '1 comment'],
+    [/^累计评论 (\d+) 条$/, '$1 comments'],
+    [/^评论 1 条$/, '1 comment'],
+    [/^评论 (\d+) 条$/, '$1 comments'],
     [/^✓ 桌宠 ([\d.]+)\+ 可用 · ([\d.]+) KB$/, '✓ Desktop $1+ · $2 KB'],
     [/^⚠ 桌宠暂不支持「(.+)」造型 · ([\d.]+) KB$/, '⚠ Desktop pet can\'t draw the "$1" look yet · $2 KB'],
     [/^(\d+) \/ (\d+) · 需 KuroCat ([\d.]+)\+$/, '$1 / $2 · needs KuroCat $3+'],
@@ -670,8 +729,10 @@
 
   function processTextNode(node) {
     if (!node || !node.nodeValue) return;
-    if (node.parentElement && (node.parentElement.tagName === 'SCRIPT' || node.parentElement.tagName === 'STYLE' || node.parentElement.tagName === 'PRE' || node.parentElement.tagName === 'CODE')) {
-      return;
+    if (node.parentElement) {
+      const tag = node.parentElement.tagName;
+      if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'PRE' || tag === 'CODE') return;
+      if (node.parentElement.closest && node.parentElement.closest('[data-no-i18n]')) return;
     }
     if (currentLang === 'en') {
       if (node._kuroZh === undefined) {
@@ -690,6 +751,7 @@
 
   function processElementAttrs(el) {
     if (!el || el.nodeType !== 1) return;
+    if (el.hasAttribute('data-no-i18n') || (el.closest && el.closest('[data-no-i18n]'))) return;
     for (let i = 0; i < TRANS_ATTRS.length; i++) {
       const attr = TRANS_ATTRS[i];
       const val = el.getAttribute(attr);
@@ -765,15 +827,43 @@
   function startObserver() {
     if (observer || !document.body) return;
     observer = new MutationObserver((mutations) => {
-      if (isApplying || currentLang === 'zh') return;
+      if (isApplying) return;
+      if (currentLang === 'zh') {
+        for (let i = 0; i < mutations.length; i++) {
+          const m = mutations[i];
+          if (m.type === 'characterData' && m.target && m.target._kuroZh !== undefined) {
+            m.target._kuroZh = m.target.nodeValue;
+          } else if (m.type === 'attributes' && m.target && m.attributeName) {
+            const storeKey = 'kuroZh_' + m.attributeName;
+            if (m.target[storeKey] !== undefined) {
+              const curVal = m.target.getAttribute(m.attributeName);
+              if (curVal !== null) m.target[storeKey] = curVal;
+            }
+          }
+        }
+        return;
+      }
       for (let i = 0; i < mutations.length; i++) {
         const m = mutations[i];
         if (m.type === 'characterData') {
           isApplying = true;
-          try { processTextNode(m.target); } finally { isApplying = false; }
+          try {
+            if (m.target && /[\u4e00-\u9fff]/.test(m.target.nodeValue || '')) {
+              m.target._kuroZh = m.target.nodeValue;
+            }
+            processTextNode(m.target);
+          } finally { isApplying = false; }
         } else if (m.type === 'attributes') {
           isApplying = true;
-          try { processElementAttrs(m.target); } finally { isApplying = false; }
+          try {
+            if (m.target && m.attributeName) {
+              const curVal = m.target.getAttribute(m.attributeName);
+              if (curVal && /[\u4e00-\u9fff]/.test(curVal)) {
+                m.target['kuroZh_' + m.attributeName] = curVal;
+              }
+            }
+            processElementAttrs(m.target);
+          } finally { isApplying = false; }
         } else if (m.type === 'childList') {
           for (let j = 0; j < m.addedNodes.length; j++) {
             const added = m.addedNodes[j];

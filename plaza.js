@@ -88,6 +88,8 @@
   let accessoriesData = [];
   let keyboardsData = [];
   let dataLoaded = false;
+  let pendingSkinSlug = '';
+  let playModalSeq = 0;
 
   const skinSpecCache = new Map();
 
@@ -324,7 +326,14 @@
   }
 
   function hashToRoute(hash) {
-    const h = (hash || '').toLowerCase();
+    const raw = (hash || '').trim();
+    const h = raw.toLowerCase();
+    const skinMatch = raw.match(/^#plaza\/([a-z0-9][a-z0-9_-]*)$/i);
+    if (skinMatch) {
+      pendingSkinSlug = skinMatch[1];
+      return 'plaza-skins';
+    }
+    pendingSkinSlug = '';
     if (h === '#plaza' || h === '#skins') return 'plaza-skins';
     if (h === '#accessories') return 'plaza-accessories';
     if (h === '#keyboards') return 'plaza-keyboards';
@@ -428,7 +437,17 @@
   });
 
   window.addEventListener('hashchange', () => {
-    navigate(hashToRoute(window.location.hash), true);
+    const nextRoute = hashToRoute(window.location.hash);
+    navigate(nextRoute, true);
+    if (pendingSkinSlug && dataLoaded && skinsData.length) {
+      const targetSlug = pendingSkinSlug.toLowerCase();
+      pendingSkinSlug = '';
+      const matched = skinsData.find((s) => String(s.slug || '').toLowerCase() === targetSlug);
+      if (matched) openPlayModal(matched);
+      else if (!playModal.hidden) closePlayModal(true);
+    } else if (!pendingSkinSlug && !playModal.hidden) {
+      closePlayModal(true);
+    }
   });
 
   // --- Plaza Data Loading ---
@@ -440,7 +459,10 @@
         fetch(`./community/index.json${bust}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : { skins: [] })),
         fetch(`./community-accessories/index.json${bust}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : { accessories: [] })),
         fetch(`./community-keyboards/index.json${bust}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : { keyboards: [] })),
-        fetchDownloadCounts()
+        fetchDownloadCounts(),
+        window.KuroComments && typeof window.KuroComments.fetchCounts === 'function'
+          ? window.KuroComments.fetchCounts('skin')
+          : Promise.resolve()
       ]);
       skinsData = Array.isArray(skinsRes.skins) ? skinsRes.skins : [];
       accessoriesData = Array.isArray(accRes.accessories) ? accRes.accessories : [];
@@ -463,6 +485,13 @@
       syncPlazaPanels();
       renderFilterRow();
       renderActivePlazaGrid();
+    }
+
+    if (pendingSkinSlug && skinsData.length) {
+      const targetSlug = pendingSkinSlug.toLowerCase();
+      pendingSkinSlug = '';
+      const matched = skinsData.find((s) => String(s.slug || '').toLowerCase() === targetSlug);
+      if (matched) openPlayModal(matched);
     }
   }
 
@@ -690,6 +719,10 @@
       : `<span>${escapeHtml(item.author)}</span>`;
     const tagsHtml = (item.tags || []).map((t) => `<span class="plaza-tag">#${escapeHtml(t)}</span>`).join('');
 
+    const commentBadgeHtml = window.KuroComments && typeof window.KuroComments.renderBadgeHtml === 'function'
+      ? window.KuroComments.renderBadgeHtml('skin', item.slug)
+      : '';
+
     body.innerHTML = `
       <div class="plaza-card-head">
         <h3>${escapeHtml(item.title)}</h3>
@@ -697,7 +730,10 @@
       </div>
       <div class="plaza-author-row">
         <span class="plaza-author-text">制作人：${authorHtml}</span>
-        ${renderDownloadBadgeHtml('skin', item.slug)}
+        <div class="plaza-card-stats">
+          ${renderDownloadBadgeHtml('skin', item.slug)}
+          ${commentBadgeHtml}
+        </div>
       </div>
       <p class="plaza-desc" title="${escapeHtml(item.description)}">${escapeHtml(item.description)}</p>
       <div class="plaza-tags">${tagsHtml}</div>
@@ -711,6 +747,13 @@
     body.querySelector('[data-act="download"]').addEventListener('click', () => downloadPlazaSkin(item));
     body.querySelector('[data-act="workshop"]').addEventListener('click', () => openPlazaSkinInWorkshop(item));
     body.querySelector('[data-act="play"]').addEventListener('click', () => openPlayModal(item));
+    const commentBtn = body.querySelector('[data-act="comments"]');
+    if (commentBtn) {
+      commentBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openPlayModal(item, { focusComments: true });
+      });
+    }
 
     card.appendChild(media);
     card.appendChild(body);
@@ -735,7 +778,7 @@
     try {
       const spec = await fetchSkinSpec(item.skinPath);
       if (window.KuroWorkshopAPI && window.KuroWorkshopAPI.loadExternalSkin(spec, `广场皮肤 · ${item.title}`)) {
-        closePlayModal();
+        closePlayModal(true);
         navigate('workshop');
         if (window.KuroExplodedStudio && typeof window.KuroExplodedStudio.enterExplodedMode === 'function') {
           window.KuroExplodedStudio.enterExplodedMode(true);
@@ -1041,8 +1084,13 @@
     });
   }
 
-  async function openPlayModal(item) {
+  async function openPlayModal(item, options) {
+    const seq = ++playModalSeq;
     playModalItem = item;
+    cancelAnimationFrame(playModalRaf);
+    playModalRaf = 0;
+    playModalResolved = null;
+    playCtx.clearRect(0, 0, playCanvas.width, playCanvas.height);
     setPlayPose('idle');
     playPressedCaps.clear();
     playLive.lastActivity = performance.now();
@@ -1057,19 +1105,44 @@
     playCanvas.style.transform = '';
     setPlayDragClasses(false);
 
-    document.getElementById('play-modal-title').textContent = item.title;
+    const avatarEl = document.getElementById('play-modal-avatar');
+    if (avatarEl && window.KuroComments && typeof window.KuroComments.setAvatarEl === 'function') {
+      window.KuroComments.setAvatarEl(avatarEl, item.author || item.slug, item.author || item.title);
+    }
+
+    document.getElementById('play-modal-title').textContent = item.title || '';
     const url = safeUrl(item.authorUrl);
-    document.getElementById('play-modal-author').innerHTML = (url
-      ? `制作人：<a href="${escapeHtml(url)}" target="_blank" rel="noopener" class="author-link">${escapeHtml(item.author)}</a> · ${escapeHtml(item.createdAt || '')}`
-      : `制作人：${escapeHtml(item.author)} · ${escapeHtml(item.createdAt || '')}`) + ` · ${renderDownloadBadgeHtml('skin', item.slug)}`;
+    const authorNameHtml = url
+      ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener" class="author-link xhs-author-name" data-no-i18n>${escapeHtml(item.author)}</a>`
+      : `<span class="xhs-author-name" data-no-i18n>${escapeHtml(item.author)}</span>`;
+    const dateHtml = item.createdAt
+      ? `<span class="xhs-author-date" data-no-i18n>${escapeHtml(item.createdAt)}</span>`
+      : '';
+    document.getElementById('play-modal-author').innerHTML = `${authorNameHtml}${dateHtml}`;
+    const dlSlot = document.getElementById('play-modal-dl-slot');
+    if (dlSlot) dlSlot.innerHTML = renderDownloadBadgeHtml('skin', item.slug);
+
     document.getElementById('play-modal-desc').textContent = item.description || '';
     document.getElementById('play-modal-tags').innerHTML = (item.tags || [])
-      .map((t) => `<span class="plaza-tag">#${escapeHtml(t)}</span>`).join('');
+      .map((t) => `<span class="plaza-tag" data-no-i18n>#${escapeHtml(t)}</span>`).join('');
 
     playModal.hidden = false;
+    document.body.classList.add('modal-open');
+
+    if (activeRoute === 'plaza-skins' && item.slug) {
+      const targetHash = `#plaza/${item.slug}`;
+      if (window.location.hash !== targetHash) {
+        history.replaceState(null, '', targetHash);
+      }
+    }
+
+    if (window.KuroComments && typeof window.KuroComments.mount === 'function') {
+      window.KuroComments.mount({ type: 'skin', slug: item.slug, title: item.title, author: item.author }, options);
+    }
 
     try {
       const raw = await fetchSkinSpec(item.skinPath);
+      if (seq !== playModalSeq || playModal.hidden) return;
       playModalResolved = Spec.resolveSkin(raw);
       Renderer.preloadDecorations(playModalResolved.decorations);
       playModalState = Renderer.createDefaultState();
@@ -1078,15 +1151,26 @@
       playModalNextBlink = 2.4;
       cancelAnimationFrame(playModalRaf);
       playModalRaf = requestAnimationFrame(tickPlayModal);
-      playCanvas.focus({ preventScroll: true });
+      if (!options || !options.focusComments) {
+        playCanvas.focus({ preventScroll: true });
+      }
     } catch (err) {
+      if (seq !== playModalSeq) return;
       toast('载入试玩皮肤失败：' + err.message);
       closePlayModal();
     }
   }
 
-  function closePlayModal() {
+  function closePlayModal(skipHashRestore) {
+    playModalSeq += 1;
     playModal.hidden = true;
+    document.body.classList.remove('modal-open');
+    if (window.KuroComments && typeof window.KuroComments.unmount === 'function') {
+      window.KuroComments.unmount();
+    }
+    if (!skipHashRestore && activeRoute === 'plaza-skins' && window.location.hash.startsWith('#plaza/')) {
+      history.replaceState(null, '', '#plaza');
+    }
     playPressedCaps.clear();
     playLive.draggingCat = null;
     playLive.dragOffsetX = 0;
@@ -1418,7 +1502,11 @@
 
   document.addEventListener('keydown', (e) => {
     if (playModal.hidden || !playModalResolved || !playModalState) return;
-    if (e.key === 'Escape') { closePlayModal(); return; }
+    const t = e.target;
+    const isEditing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+    if (isEditing || e.key === 'Escape') return;
+    const isInteractiveControl = t && (t.tagName === 'BUTTON' || t.tagName === 'A' || t.getAttribute('role') === 'button');
+    if (isInteractiveControl && (e.code === 'Space' || e.key === 'Enter')) return;
     if ((e.ctrlKey || e.metaKey || e.altKey) && !['ControlLeft', 'ControlRight', 'MetaLeft', 'MetaRight', 'AltLeft', 'AltRight'].includes(e.code)) return;
     if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
     const now = performance.now();
@@ -1432,8 +1520,17 @@
   });
   document.addEventListener('keyup', (e) => { playPressedCaps.delete(e.code); });
 
-  document.getElementById('btn-close-play-modal').addEventListener('click', closePlayModal);
+  document.getElementById('btn-close-play-modal').addEventListener('click', () => closePlayModal());
   playModal.addEventListener('click', (e) => { if (e.target === playModal) closePlayModal(); });
+  const sharePlayBtn = document.getElementById('btn-play-share');
+  if (sharePlayBtn) {
+    sharePlayBtn.addEventListener('click', async () => {
+      if (!playModalItem || !playModalItem.slug) return;
+      const url = `${window.location.origin}${window.location.pathname}#plaza/${playModalItem.slug}`;
+      const ok = await copyText(url);
+      toast(ok ? '已复制皮肤链接' : '复制失败，请手动复制地址栏链接');
+    });
+  }
   document.getElementById('btn-play-download').addEventListener('click', () => {
     if (playModalItem) downloadPlazaSkin(playModalItem);
   });
@@ -1743,9 +1840,15 @@
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+      const changelogModal = document.getElementById('changelog-modal');
+      if (changelogModal && !changelogModal.hidden) return;
       if (rewardModal && !rewardModal.hidden) closeRewardModal();
-      else if (!playModal.hidden) closePlayModal();
-      else if (!submitModal.hidden) closeSubmitModal();
+      else if (!playModal.hidden) {
+        if (window.KuroComments && typeof window.KuroComments.handleEscape === 'function' && window.KuroComments.handleEscape()) {
+          return;
+        }
+        closePlayModal();
+      } else if (!submitModal.hidden) closeSubmitModal();
       else setSidebarOpen(false);
     }
   });
